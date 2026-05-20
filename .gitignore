@@ -1,0 +1,20 @@
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.venv/
+venv/
+.env
+.DS_Store
+
+# runtime data — never commit generated audio or the local DB
+data/
+*.db
+*.db-journal
+*.wav
+*.mp3
+*.flac

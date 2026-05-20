@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "voicewheel"
+version = "0.1.0"
+description = "A voice color wheel: random-but-coherent human voices from a parameter manifold."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+dependencies = [
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.27",
+    "pydantic>=2.6",
+    "numpy>=1.26",
+    "soundfile>=0.12",
+]
+
+[project.optional-dependencies]
+parler = [
+    "torch>=2.2",
+    "transformers>=4.46",
+    "parler-tts @ git+https://github.com/huggingface/parler-tts.git",
+    "accelerate>=0.30",
+    "sentencepiece>=0.2",
+]
+dev = [
+    "pytest>=8.0",
+    "httpx>=0.27",
+]
+
+[project.scripts]
+voicewheel = "voicewheel.app:main"
+
+[tool.setuptools.packages.find]
+include = ["voicewheel*"]
+
+[tool.setuptools.package-data]
+voicewheel = ["static/*.html", "static/*.css", "static/*.js"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
