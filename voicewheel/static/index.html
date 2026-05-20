@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Voicewheel</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --panel: #181b22;
+      --panel-2: #1f232c;
+      --fg: #e9ecf1;
+      --muted: #8a93a6;
+      --accent: #7aa2ff;
+      --warn: #ffb86b;
+      --good: #7be0b1;
+      --border: #2a2f3a;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: var(--bg); color: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+    main { max-width: 760px; margin: 0 auto; padding: 32px 20px 80px; }
+    h1 { margin: 0 0 4px; font-weight: 600; letter-spacing: -0.02em; }
+    .subtitle { color: var(--muted); margin-bottom: 28px; font-size: 14px; }
+    .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 20px; margin-bottom: 20px; }
+    textarea { width: 100%; min-height: 84px; resize: vertical; background: var(--panel-2); color: var(--fg); border: 1px solid var(--border); border-radius: 10px; padding: 12px; font-size: 15px; font-family: inherit; }
+    textarea:focus { outline: none; border-color: var(--accent); }
+    .row { display: flex; gap: 12px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+    button { background: var(--accent); color: #0a0c10; border: 0; border-radius: 10px; padding: 10px 18px; font-weight: 600; font-size: 14px; cursor: pointer; }
+    button.secondary { background: var(--panel-2); color: var(--fg); border: 1px solid var(--border); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .description { color: var(--muted); font-style: italic; margin: 14px 0 10px; font-size: 14px; line-height: 1.45; }
+    audio { width: 100%; margin-top: 6px; }
+    .stars { display: inline-flex; gap: 4px; }
+    .star { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: var(--muted); font-size: 22px; user-select: none; }
+    .star.on, .star:hover { color: var(--warn); }
+    .star.on ~ .star { color: var(--muted); }
+    .label-input { background: var(--panel-2); color: var(--fg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 13px; min-width: 180px; }
+    .library-item { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; margin-top: 8px; background: var(--panel-2); }
+    .library-item .meta { font-size: 13px; color: var(--muted); margin-top: 2px; }
+    .status { color: var(--muted); font-size: 13px; margin-left: auto; }
+    details > summary { cursor: pointer; color: var(--muted); list-style: none; }
+    details > summary::-webkit-details-marker { display: none; }
+    details[open] > summary { margin-bottom: 10px; color: var(--fg); }
+    pre.profile { background: var(--panel-2); border-radius: 8px; padding: 10px 12px; font-size: 12px; overflow-x: auto; color: var(--muted); margin: 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Voicewheel</h1>
+    <div class="subtitle">A phrase, a random voice from a coherent manifold. Rate what sounds good; the wheel tightens.</div>
+
+    <div class="panel">
+      <textarea id="phrase" placeholder="Type a phrase…">The quick brown fox jumps over the lazy dog.</textarea>
+      <div class="row">
+        <button id="speak">Speak</button>
+        <button id="reset" class="secondary" title="Reset the base profile and stddevs">Reset wheel</button>
+        <span class="status" id="status"></span>
+      </div>
+    </div>
+
+    <div id="result" class="panel" style="display:none">
+      <div class="description" id="description"></div>
+      <audio id="player" controls></audio>
+      <div class="row">
+        <div class="stars" id="stars" data-score="0">
+          <span class="star" data-v="1">★</span>
+          <span class="star" data-v="2">★</span>
+          <span class="star" data-v="3">★</span>
+          <span class="star" data-v="4">★</span>
+          <span class="star" data-v="5">★</span>
+        </div>
+        <input class="label-input" id="label" placeholder="label (optional)" />
+        <button id="save" class="secondary">Save to library</button>
+      </div>
+      <details style="margin-top:14px">
+        <summary>Voice profile</summary>
+        <pre class="profile" id="profile"></pre>
+      </details>
+    </div>
+
+    <div class="panel">
+      <details id="lib-details">
+        <summary><strong>Library</strong></summary>
+        <div id="library"></div>
+      </details>
+    </div>
+  </main>
+
+  <script>
+    const $ = (s) => document.querySelector(s);
+    const state = { currentId: null, profile: null };
+
+    function setStatus(msg) { $("#status").textContent = msg || ""; }
+
+    function setStars(score) {
+      $("#stars").dataset.score = score;
+      document.querySelectorAll(".star").forEach((s) => {
+        s.classList.toggle("on", Number(s.dataset.v) <= score);
+      });
+    }
+
+    async function speak() {
+      const phrase = $("#phrase").value.trim();
+      if (!phrase) return;
+      $("#speak").disabled = true;
+      setStatus("synthesizing…");
+      try {
+        const res = await fetch("/api/speak", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ phrase }),
+        });
+        if (!res.ok) throw new Error(await res.text());
+        const data = await res.json();
+        showResult(data);
+        setStatus("");
+      } catch (e) {
+        setStatus("error: " + e.message);
+      } finally {
+        $("#speak").disabled = false;
+      }
+    }
+
+    function showResult(data) {
+      state.currentId = data.id;
+      state.profile = data.profile;
+      $("#result").style.display = "";
+      $("#description").textContent = data.description;
+      $("#player").src = data.audio_url + "?t=" + Date.now();
+      $("#player").play().catch(() => {});
+      $("#profile").textContent = JSON.stringify(data.profile, null, 2);
+      $("#label").value = "";
+      setStars(0);
+    }
+
+    async function rate(score) {
+      if (!state.currentId) return;
+      setStars(score);
+      const res = await fetch("/api/rate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: state.currentId, score }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setStatus(`rated ${score}★ · ${data.rated} total ratings`);
+      }
+    }
+
+    async function save() {
+      if (!state.currentId) return;
+      const label = $("#label").value.trim() || null;
+      const res = await fetch("/api/save", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: state.currentId, label }),
+      });
+      if (res.ok) {
+        setStatus("saved to library");
+        loadLibrary();
+      }
+    }
+
+    async function reset() {
+      await fetch("/api/reset", { method: "POST" });
+      setStatus("base profile reset");
+    }
+
+    async function loadLibrary() {
+      const res = await fetch("/api/library");
+      if (!res.ok) return;
+      const { voices } = await res.json();
+      const root = $("#library");
+      root.innerHTML = "";
+      if (!voices.length) {
+        root.innerHTML = '<div class="meta">No saved voices yet.</div>';
+        return;
+      }
+      for (const v of voices) {
+        const wrap = document.createElement("div");
+        wrap.className = "library-item";
+        const labelText = v.label || `voice #${v.id}`;
+        const desc = v.description.length > 90 ? v.description.slice(0, 90) + "…" : v.description;
+        wrap.innerHTML = `
+          <div>
+            <div><strong>${escapeHtml(labelText)}</strong></div>
+            <div class="meta">${escapeHtml(desc)}</div>
+          </div>
+          <button class="secondary" data-id="${v.id}">Replay with current phrase</button>
+        `;
+        wrap.querySelector("button").addEventListener("click", () => replay(v.id));
+        root.appendChild(wrap);
+      }
+    }
+
+    async function replay(libraryId) {
+      const phrase = $("#phrase").value.trim();
+      if (!phrase) return;
+      setStatus("synthesizing…");
+      const res = await fetch("/api/replay", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ library_id: libraryId, phrase }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        showResult(data);
+        setStatus(`replayed from library #${libraryId}`);
+      } else {
+        setStatus("replay failed: " + (await res.text()));
+      }
+    }
+
+    function escapeHtml(s) {
+      return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    document.querySelectorAll(".star").forEach((s) => {
+      s.addEventListener("click", () => rate(Number(s.dataset.v)));
+    });
+    $("#speak").addEventListener("click", speak);
+    $("#reset").addEventListener("click", reset);
+    $("#save").addEventListener("click", save);
+    $("#lib-details").addEventListener("toggle", (e) => { if (e.target.open) loadLibrary(); });
+
+    loadLibrary();
+  </script>
+</body>
+</html>
